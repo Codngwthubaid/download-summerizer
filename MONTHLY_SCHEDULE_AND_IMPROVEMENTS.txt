@@ -1,0 +1,433 @@
+================================================================================
+DOWNLOADS ORGANIZER
+Monthly Automatic Runs (7th / 15th / 22nd / 30th) and Improvement Recommendations
+Prepared: December 14, 2026
+Project: download-summerizer  (Downloads Organizer v1.1.0)
+Status: Robustness recommendations implemented - see section 6.
+================================================================================
+
+1. SHORT ANSWER
+--------------------------------------------------------------------------------
+YES - this application can run automatically four times every month:
+on the 7th, the 15th, the 22nd and the 30th (e.g. at 9:00 AM).
+
+The scheduling capability is built in. It needs this schedule in config.json:
+
+    "schedulePreset": "monthly",
+    "scheduleDays": [7, 15, 22, 30],
+    "scheduleAt": "09:00"
+
+The equivalent raw cron expression is:
+
+    "scheduleTime": "0 9 7,15,22,30 * *"
+
+How to read it:
+
+    minute        hour        day of month        month        weekday
+      0            9          7,15,22,30           *             *
+    (at :00)   (at 9 AM)   (7th, 15th, 22nd, 30th) (every month) (any day)
+
+Other examples:
+    0 9 7,15,30 * *     -> 9:00 AM on the 7th, 15th and 30th
+    0 18 7,15,30 * *    -> 6:00 PM on the 7th, 15th and 30th
+    30 8 7 * *          -> 8:30 AM on the 7th only
+    0 9 15 * *          -> 9:00 AM on the 15th only
+    0 9 30 * *          -> 9:00 AM on the 30th only
+
+Note: February has no 30th day, so in February the run happens on the
+7th, 15th and 22nd only. If you need exactly four runs in every month,
+use days 7, 14, 21 and 28 instead.
+
+Each run creates its own date-stamped folder (see section 2A).
+
+
+2. HOW TO ENABLE IT
+--------------------------------------------------------------------------------
+Option A - Built-in scheduler (simplest; PC must stay on and the terminal
+must stay open)
+
+    1. Run:  npm install
+    2. Edit config.json and set:
+           "downloadsPath": "C:\\Users\\YourName\\Downloads",
+           "schedulePreset": "monthly",
+           "scheduleDays": [7, 15, 22, 30],
+           "scheduleAt": "09:00"
+    3. Run:  npm run schedule
+
+It organizes the folder immediately once, then automatically on the 7th,
+15th, 22nd and 30th. This mode stops if the terminal window or PC is closed.
+
+Option B - Windows Task Scheduler (persistent; survives reboots and logoffs)
+
+Create a monthly task directly with schtasks:
+
+    schtasks /Create /TN "DownloadsOrganizer_Monthly" ^
+      /TR "node \"C:\path\to\download-summerizer\main.js\"" ^
+      /SC MONTHLY /D 7,15,22,30 /ST 09:00 /F
+
+Important: run setup-weekly-task.ps1 (updated) or the schtasks command
+above to register the monthly trigger. The built-in scheduler is also
+available with npm run schedule.
+
+The Task Scheduler route is recommended for true automation, because the
+built-in --schedule mode requires a running Node.js process.
+
+
+2A. DATE-STAMPED RUN FOLDERS (IMPLEMENTED)
+--------------------------------------------------------------------------------
+Every run now creates a folder named with the run date, and the categorized
+files are placed inside it:
+
+    Downloads/
+    |-- 2026-12-07/
+    |   |-- Images/
+    |   |-- Documents/
+    |   `-- Others/
+    |-- 2026-12-15/
+    |   |-- Images/
+    |   `-- Documents/
+    |-- 2026-12-22/
+    `-- 2026-12-30/
+
+This keeps each of the four monthly batches separate. Config options:
+
+    "options": {
+        "useDateFolders": true,
+        "dateFolderFormat": "YYYY-MM-DD"
+    }
+
+Supported date formats: YYYY-MM-DD, DD-MM-YYYY and DD_MM_YYYY.
+Set "useDateFolders": false to keep the flat Downloads/Images layout.
+
+Recommended four runs per month (9:00 AM on the 7th, 15th, 22nd and 30th):
+
+    "scheduleTime": "0 9 7,15,22,30 * *"
+
+The organizer now skips its own category folders and previous date folders,
+so old batches are never moved or re-organized into each other.
+
+
+3. IMPROVEMENTS WE CAN MAKE
+================================================================================
+
+A. CRITICAL BUGS / RELIABILITY FIXES
+--------------------------------------------------------------------------------
+1. Add a config.example.json and built-in defaults.
+   config.json is gitignored and is not present in the project. Running
+   node main.js fails immediately on a fresh clone with
+   "Cannot find module './config.json'".
+   Fix: ship config.example.json and merge user config over safe defaults.
+
+2. Do not organize the organizer's own category folders.
+   On the second run, the folders created by the app itself (Images, Videos,
+   Documents, Downloaded Stuff For System, etc.) are directories inside
+   Downloads, so the code treats them as downloaded folders and moves them
+   into "Downloaded Stuff For System" (or tries to move a folder into itself).
+   This corrupts the organization structure.
+   Fix: skip any entry whose name is a known category name, and skip the
+   destination folder itself.
+
+3. Fix duplicate detection - it currently never skips anything.
+   generateUniqueFilename() always returns a path that does not exist, and
+   then checkIfDuplicate() stats exactly that non-existent path, so it always
+   returns false. Exact duplicates are therefore always renamed to file_1,
+   file_2, etc. instead of being skipped.
+   Fix: compare the new file against existing files with the same base name
+   using size + SHA-256 content hash, and offer a config option:
+   "duplicateAction": "rename" | "skip" | "keepBoth" | "deleteSource".
+
+4. Do not use inode numbers for duplicate checks on Windows.
+   stats.ino is unreliable on Windows (often 0). Size + hash comparison is
+   portable and correct.
+
+5. Give moved folders unique destinations too.
+   moveFile() handles name collisions, but moveDirectory() does not. If the
+   destination folder name already exists, fs.rename fails (EPERM/ENOTEMPTY)
+   and the folder is left in Downloads. Apply the same _1, _2 naming logic
+   (or merge) to directories.
+
+6. Handle cross-drive moves.
+   fs.rename() fails with EXDEV when source and destination are on different
+   drives/volumes. Add a fallback: copy recursively, verify, then unlink the
+   source.
+
+7. Avoid moving files that are still downloading.
+   A file caught mid-download may be moved/locked or partially categorized.
+   Add a minimum file age (e.g. skip files modified in the last 5-10 minutes)
+   and a "stable size over two checks" test before moving.
+
+8. Prevent overlapping runs.
+   Watch mode calls scanAndOrganize() on every file-system event, so events
+   can overlap and process the same file twice. Add a debounce (2-5 seconds)
+   plus a simple mutex/queue so only one scan runs at a time.
+
+
+B. SCHEDULING AND AUTOMATION
+--------------------------------------------------------------------------------
+9. Make the monthly schedule a first-class option.
+   Add "scheduleDays": [7, 15, 30] and "scheduleAt": "09:00" to config.json,
+   then generate the cron expression automatically. This avoids users having
+   to understand cron syntax.
+
+10. Update setup-weekly-task.ps1 to support monthly boundaries.
+    Accept parameters such as:
+        .\setup-weekly-task.ps1 -DaysOfMonth 7,15,30 -Time 09:00
+    and register a monthly trigger (task XML or schtasks /SC MONTHLY /D).
+
+11. Add missed-run catch-up.
+    The Windows task already uses StartWhenAvailable, but the built-in cron
+    scheduler does not. Store "lastRun" in a small state file and run once at
+    startup if a scheduled day was missed because the PC was off.
+
+12. Add multiple schedule presets.
+    Daily, weekly, monthly, or custom days, selectable from a config value
+    instead of only a raw cron string.
+
+13. Add optional schedule jitter.
+    Running exactly at 9:00 is fine locally, but a small random delay avoids
+    clashes if the tool is ever deployed on many machines.
+
+14. Support "run every N days" and "last day of month" patterns.
+    Useful alternatives when fixed dates (28/29/30/31) do not fit.
+
+
+C. SAFETY AND DATA PROTECTION
+--------------------------------------------------------------------------------
+15. Add an undo / move history.
+    Write every move (source, destination, timestamp, size) to a JSON or CSV
+    history file and add `node main.js --undo` or `--undo <runId>`.
+
+16. Use the Recycle Bin instead of permanent deletes.
+    If duplicate handling ever deletes files, send them to the Recycle Bin
+    (or a quarantine folder) rather than fs.unlink.
+
+17. Add ignore rules.
+    Support ignore patterns/folders (e.g. .git, node_modules, synced folders,
+    project folders) instead of relying only on hidden/system checks.
+
+18. Do not follow symlinks or junctions by default.
+    Moving a symlinked folder can move the link instead of the data, or
+    unexpectedly relocate content outside Downloads.
+
+19. Validate config before running.
+    Check that downloadsPath exists, is a directory, is not a drive root,
+    is not the same as the project folder, and that the path is accessible.
+
+20. Add a lock file (single-instance guard).
+    Prevent Task Scheduler and watch mode from running simultaneously on the
+    same Downloads folder.
+
+
+D. CONFIGURATION AND ARCHITECTURE
+--------------------------------------------------------------------------------
+21. Move the category map into config.json.
+    The README says categories are configurable, but CATEGORIES is hardcoded
+    in main.js. Loading it from config makes the documentation true and lets
+    users add extensions without editing code.
+
+22. Add per-category destination rules.
+    Example: PDFs -> Documents\PDFs, installers -> Installers, images -> a
+    dated subfolder (2026-12). Keep the simple flat layout as the default.
+
+23. Add smart naming for downloaded installers.
+    Detect version/architecture in filenames and normalize them, or group
+    installers by application name.
+
+24. Split main.js into modules.
+    Separate config loading, categorization, file operations, scheduling and
+    reporting. This makes testing and future maintenance much easier.
+
+25. Optional TypeScript migration.
+    Type safety helps as rules and config grow, but is not urgent.
+
+
+E. LOGGING, MONITORING AND UX
+--------------------------------------------------------------------------------
+26. Write a persistent log file with rotation.
+    main.js only prints to the console, while setup-weekly-task.ps1 defines a
+    log path that is never used. Add logs/organizer-YYYY-MM-DD.log and keep
+    e.g. the last 30 files.
+
+27. Record a machine-readable run summary.
+    Save JSON/CSV stats (files moved, renamed, skipped, errors, duration) for
+    reporting. Useful to see trends over weeks/months.
+
+28. Add notifications.
+    Optional Windows toast/email/webhook on completion or on errors, with a
+    summary such as "12 files moved, 2 skipped, 0 errors".
+
+29. Improve CLI ergonomics.
+    Add flags such as --path, --days, --time, --verbose, --quiet, --once and
+    --no-color. Also print the next scheduled run date.
+
+30. Add a progress indicator for large folders.
+    Show current file / total, especially before a first big cleanup.
+
+31. Add a simple tray app or dashboard (nice to have).
+    Show last run, files moved, errors, and a "Run now" button without using
+    the terminal.
+
+
+F. PERFORMANCE
+--------------------------------------------------------------------------------
+32. Limit concurrency.
+    Moves currently run one at a time. A small worker pool (e.g. 4-8
+    concurrent operations) speeds up large folders, but must respect
+    filesystem limits.
+
+33. Avoid rescanning everything.
+    Watch mode triggers a full readdir for every event. Process just the
+    changed entry, or batch events and scan once after a quiet period.
+
+34. Skip expensive hash checks unless needed.
+    Compare size and mtime first; hash only when size matches a candidate
+    duplicate.
+
+
+G. TESTING AND QUALITY
+--------------------------------------------------------------------------------
+35. Add automated tests.
+    Unit-test getCategory(), system/hidden detection, unique-name generation,
+    duplicate rules and dry-run output. Integration-test against a temporary
+    directory (including two consecutive runs - this would have caught the
+    category-folder bug above).
+
+36. Add a lint/format setup (ESLint + Prettier) and a simple CI workflow.
+
+37. Test edge cases:
+    - empty Downloads folder
+    - name collisions, case-insensitive collisions on Windows
+    - files locked by another process
+    - very long paths (> 260 chars)
+    - huge files and zero-byte files
+    - folders already containing a category name
+    - task running while a user is actively downloading
+
+
+H. DOCUMENTATION AND PACKAGING
+--------------------------------------------------------------------------------
+38. Add config.example.json and document every field.
+39. Update README to match the code (weekly vs monthly, categories source,
+    duplicate behavior, log location).
+40. Add npm scripts for monthly scheduling:
+        "schedule:monthly": "node main.js --schedule"
+    with the monthly cron in config, plus setup/remove task scripts.
+41. Publish as a small CLI package (npx downloads-organizer) or provide a
+    portable .exe so Node.js is not a prerequisite.
+42. Consider a GUI installer / tray option for non-technical users.
+
+
+I. CROSS-PLATFORM
+--------------------------------------------------------------------------------
+43. Add macOS/Linux equivalents of the Windows task setup (launchd / cron
+    or systemd user timer). The Node.js logic itself already works
+    cross-platform; only the scheduling helper is Windows-only.
+
+
+4. RECOMMENDED PRIORITY ORDER
+--------------------------------------------------------------------------------
+Phase 1 (make it correct and safe):
+    - Add config.example.json + defaults
+    - Skip category folders (bug #2)
+    - Fix duplicate detection with hash comparison (bug #3)
+    - Unique names for directories and EXDEV fallback
+    - Debounce/queue watch mode
+
+Phase 2 (make it genuinely automatic):
+    - Monthly 7/15/30 trigger in the PowerShell setup script
+    - Missed-run catch-up and single-instance lock
+    - Persistent log + run summary
+
+Phase 3 (polish):
+    - Undo history, notifications, CLI flags, tests, README sync
+
+
+5. CONCLUSION
+--------------------------------------------------------------------------------
+The application can run automatically on the 7th, 15th, 22nd and 30th of
+every month, with each run creating a date-stamped folder. Configure it with
+scheduleDays and scheduleAt (or the equivalent cron expression) and use
+Windows Task Scheduler with a monthly trigger for unattended operation.
+The robustness recommendations in this document have been implemented; see
+section 6 for the status of each item.
+
+
+6. IMPLEMENTATION STATUS (v1.1.0)
+--------------------------------------------------------------------------------
+The robustness recommendations have been implemented. Mapping:
+
+  A. CRITICAL BUGS / RELIABILITY
+     1  config.example.json + defaults .................... DONE
+     2  skip organizer/category/date folders ............. DONE
+     3  SHA-256 duplicate detection + actions ............ DONE
+        (rename, keepBoth, skip, quarantine, recycle)
+     4  inode no longer used ............................. DONE
+     5  unique destinations for folders .................. DONE
+     6  cross-drive copy/verify/delete fallback .......... DONE
+     7  minimum file age + stability checks .............. DONE
+     8  debounce + mutex + incremental watch mode ........ DONE
+
+  B. SCHEDULING
+     9  scheduleDays + scheduleAt options ................ DONE
+    10  monthly Task Scheduler script ................... DONE
+    11  missed-run catch-up ............................. DONE
+    12  daily/weekly/monthly/last-day/every-N/custom .... DONE
+    13  schedule jitter ................................. DONE
+    14  every N days + last day of month ................ DONE
+
+  C. SAFETY
+    15  undo / move history ............................. DONE
+    16  Recycle Bin with quarantine fallback ............ DONE
+    17  ignore patterns ................................. DONE
+    18  symlink/junction skipping ....................... DONE
+    19  config validation (paths, schedule, options) .... DONE
+    20  single-instance lock file ....................... DONE
+
+  D. CONFIG / ARCHITECTURE
+    21  categories loaded from config ................... DONE
+    22  category/extension destination overrides ........ DONE
+    23  smart installer naming .......................... DEFERRED (optional)
+    24  modular src/ architecture ....................... DONE
+    25  TypeScript migration ............................ DEFERRED (optional)
+
+  E. LOGGING / MONITORING / UX
+    26  persistent logs + rotation ...................... DONE
+    27  JSON run summaries .............................. DONE
+    28  notifications ................................... WEBHOOK DONE
+        (Windows toast/email not implemented)
+    29  CLI flags + next-run output ..................... DONE
+    30  progress indicator .............................. DONE
+    31  tray app / GUI dashboard ........................ DEFERRED (optional;
+        --status provides a CLI dashboard)
+
+  F. PERFORMANCE
+    32  configurable concurrency ........................ DONE
+    33  incremental watch processing .................... DONE
+    34  hash only when sizes match ...................... DONE
+
+  G. TESTING / QUALITY
+    35  automated tests ................................. DONE (12 tests)
+    36  ESLint + Prettier + CI workflow ................. DONE
+    37  edge-case coverage .............................. PARTIAL
+        (empty folders, collisions, zero-byte files and
+        two consecutive runs are covered; long paths and
+        locked files still need manual testing)
+
+  H. DOCUMENTATION / PACKAGING
+    38  config.example.json + field docs ................ DONE
+    39  README aligned with code ........................ DONE
+    40  npm scripts + setup/remove task helpers ......... DONE
+    41  npx CLI (package "bin" entry) ................... DONE
+        portable single-file .exe ...................... DEFERRED
+    42  GUI installer ................................... DEFERRED (optional)
+
+  I. CROSS-PLATFORM
+    43  macOS/Linux cron setup helper ................... DONE
+
+  Intentionally deferred items are optional product/UX work, not
+  robustness requirements: smart installer renaming, TypeScript,
+  tray/GUI dashboard, portable .exe and Windows toast/email notifications.
+
+================================================================================
+End of document
+================================================================================

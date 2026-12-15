@@ -1,74 +1,194 @@
-# Downloads Organizer - Windows Task Scheduler Setup Script
-# This script automatically creates a scheduled task to run the organizer every week
+param(
+    [string]$TaskName = "DownloadsOrganizer_Monthly",
+    [string]$DaysOfMonth = "",
+    [string]$Time = "",
+    [switch]$Remove
+)
 
 $ErrorActionPreference = "Stop"
 
+$projectPath = $PSScriptRoot
+if (-not $projectPath) { $projectPath = (Get-Location).Path }
+
+$scriptPath = Join-Path $projectPath "main.js"
+$configPath = Join-Path $projectPath "config.json"
+
+$config = $null
+if (Test-Path $configPath) {
+    try {
+        $config = Get-Content $configPath -Raw | ConvertFrom-Json
+    } catch {
+        Write-Warning "Could not read config.json; using default schedule values."
+    }
+}
+
+if (-not $DaysOfMonth) {
+    if ($config -and $config.scheduleDays) {
+        $DaysOfMonth = ($config.scheduleDays -join ",")
+    } else {
+        $DaysOfMonth = "7,15,22,30"
+    }
+}
+
+if (-not $Time) {
+    if ($config -and $config.scheduleAt) {
+        $Time = $config.scheduleAt
+    } else {
+        $Time = "09:00"
+    }
+}
+
 Write-Host ""
-Write-Host "═══════════════════════════════════════════════════" -ForegroundColor Cyan
-Write-Host "   Downloads Organizer - Task Scheduler Setup" -ForegroundColor Cyan
-Write-Host "═══════════════════════════════════════════════════" -ForegroundColor Cyan
+Write-Host "===================================================" -ForegroundColor Cyan
+Write-Host "   Downloads Organizer - Scheduled Task Setup" -ForegroundColor Cyan
+Write-Host "===================================================" -ForegroundColor Cyan
 Write-Host ""
 
-$projectPath = $PSScriptRoot
-if (-not $projectPath) {
-    $projectPath = Get-Location
+if ($Remove) {
+    $existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    if ($existing) {
+        Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+        Write-Host "Removed scheduled task: $TaskName" -ForegroundColor Green
+    } else {
+        Write-Host "Scheduled task not found: $TaskName" -ForegroundColor Yellow
+    }
+    exit 0
+}
+
+$dayValues = @($DaysOfMonth -split "," | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" })
+if ($dayValues.Count -eq 0) {
+    throw "No days were provided. Use -DaysOfMonth 7,15,22,30."
+}
+
+foreach ($day in $dayValues) {
+    $number = 0
+    if (-not [int]::TryParse($day, [ref]$number) -or $number -lt 1 -or $number -gt 31) {
+        throw "Invalid day '$day'. Days must be between 1 and 31."
+    }
+}
+
+if ($Time -notmatch '^([01]?\d|2[0-3]):[0-5]\d$') {
+    throw "Invalid time '$Time'. Use 24-hour HH:MM, for example 09:00."
 }
 
 $nodePath = (Get-Command node -ErrorAction SilentlyContinue).Source
 if (-not $nodePath) {
-    Write-Host "✗ Node.js not found! Please install Node.js first." -ForegroundColor Red
-    Write-Host "  Download from: https://nodejs.org" -ForegroundColor Yellow
+    Write-Host "Node.js was not found. Install it from https://nodejs.org" -ForegroundColor Red
     exit 1
 }
 
-$taskName = "DownloadsOrganizer_Weekly"
-$scriptPath = Join-Path $projectPath "main.js"
-$logPath = Join-Path $projectPath "organizer.log"
-
-Write-Host "Project Path: $projectPath" -ForegroundColor Gray
-Write-Host "Task Name: $taskName" -ForegroundColor Gray
-Write-Host ""
-
-$existingTask = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-
-if ($existingTask) {
-    Write-Host "Task already exists. Updating..." -ForegroundColor Yellow
-    Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+if (-not (Test-Path $scriptPath)) {
+    throw "main.js was not found at $scriptPath"
 }
 
-$action = New-ScheduledTaskAction -Execute "node" -Argument "`"$scriptPath`" --schedule" -WorkingDirectory $projectPath
+$days = $dayValues -join ","
+$dayXml = ($dayValues | ForEach-Object { "                    <Day>$_</Day>" }) -join "`r`n"
+$escapedNodePath = [System.Security.SecurityElement]::Escape($nodePath)
+$escapedScriptPath = [System.Security.SecurityElement]::Escape("`"$scriptPath`"")
+$escapedProjectPath = [System.Security.SecurityElement]::Escape($projectPath)
+$currentUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$escapedDescription = [System.Security.SecurityElement]::Escape(
+    "Organizes Downloads on day(s) $days at $Time."
+)
 
-$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At "9:00AM"
-
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RunOnlyIfNetworkAvailable:$false
-
-$principal = New-ScheduledTaskPrincipal -UserId "$env:USERNAME" -LogonType Interactive -RunLevel Limited
-
-Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description "Automatically organizes Downloads folder every Monday at 9:00 AM" | Out-Null
-
-Write-Host "✓ Task created successfully!" -ForegroundColor Green
-Write-Host ""
-Write-Host "Task Details:" -ForegroundColor Cyan
-Write-Host "  - Name: $taskName" -ForegroundColor Gray
-Write-Host "  - Schedule: Every Monday at 9:00 AM" -ForegroundColor Gray
-Write-Host "  - Script: $scriptPath" -ForegroundColor Gray
+Write-Host "Project:  $projectPath" -ForegroundColor Gray
+Write-Host "Task:     $TaskName" -ForegroundColor Gray
+Write-Host "Schedule: monthly on day(s) $days at $Time" -ForegroundColor Gray
 Write-Host ""
 
-$confirmTask = Get-ScheduledTask -TaskName $taskName
-Write-Host "Task Status: $($confirmTask.State)" -ForegroundColor $(if ($confirmTask.State -eq 'Ready') { 'Green' } else { 'Yellow' })
+$taskXml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>$escapedDescription</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <CalendarTrigger>
+      <StartBoundary>2020-01-01T${Time}:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByMonth>
+        <DaysOfMonth>
+$dayXml
+        </DaysOfMonth>
+        <Months>
+          <January />
+          <February />
+          <March />
+          <April />
+          <May />
+          <June />
+          <July />
+          <August />
+          <September />
+          <October />
+          <November />
+          <December />
+        </Months>
+      </ScheduleByMonth>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>$currentUserSid</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT2H</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>$escapedNodePath</Command>
+      <Arguments>$escapedScriptPath</Arguments>
+      <WorkingDirectory>$escapedProjectPath</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+"@
+
+Write-Host "Creating scheduled task..." -ForegroundColor Yellow
+try {
+    Register-ScheduledTask -TaskName $TaskName -Xml $taskXml -Force -ErrorAction Stop | Out-Null
+} catch {
+    throw "Failed to register the scheduled task: $($_.Exception.Message)"
+}
+
+$taskInfo = Get-ScheduledTaskInfo -TaskName $TaskName -ErrorAction SilentlyContinue
+if ($taskInfo) {
+    Write-Host "Next run: $($taskInfo.NextRunTime)" -ForegroundColor Green
+}
+
+$legacy = Get-ScheduledTask -TaskName "DownloadsOrganizer_Weekly" -ErrorAction SilentlyContinue
+if ($legacy) {
+    Write-Host ""
+    Write-Host "Note: the legacy task 'DownloadsOrganizer_Weekly' still exists." -ForegroundColor Yellow
+    Write-Host "Remove it with: Unregister-ScheduledTask -TaskName 'DownloadsOrganizer_Weekly' -Confirm:`$false" -ForegroundColor Gray
+}
 
 Write-Host ""
-Write-Host "═══════════════════════════════════════════════════" -ForegroundColor Cyan
-Write-Host "   Setup Complete! The organizer will run weekly." -ForegroundColor Green
-Write-Host "═══════════════════════════════════════════════════" -ForegroundColor Cyan
+Write-Host "Scheduled task created successfully." -ForegroundColor Green
 Write-Host ""
-
-Write-Host "To manually run the task now, use:" -ForegroundColor Yellow
-Write-Host "  Start-ScheduledTask -TaskName '$taskName'" -ForegroundColor Gray
-Write-Host ""
-Write-Host "To view task in Task Scheduler:" -ForegroundColor Yellow
-Write-Host "  taskschd.msc" -ForegroundColor Gray
-Write-Host ""
-Write-Host "To remove the scheduled task:" -ForegroundColor Yellow
-Write-Host "  Unregister-ScheduledTask -TaskName '$taskName' -Confirm:`$false" -ForegroundColor Gray
+Write-Host "Run it now:" -ForegroundColor Yellow
+Write-Host "  Start-ScheduledTask -TaskName `"$TaskName`"" -ForegroundColor Gray
+Write-Host "Check it:" -ForegroundColor Yellow
+Write-Host "  Get-ScheduledTaskInfo -TaskName `"$TaskName`"" -ForegroundColor Gray
+Write-Host "Remove it:" -ForegroundColor Yellow
+Write-Host "  powershell -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Remove" -ForegroundColor Gray
 Write-Host ""

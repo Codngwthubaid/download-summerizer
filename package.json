@@ -1,18 +1,41 @@
 {
-  "name": "downloads-organizer",
-  "version": "1.0.0",
-  "description": "Automatic Downloads folder organizer that runs weekly",
-  "main": "main.js",
-  "scripts": {
-    "start": "node main.js",
-    "schedule": "node main.js --schedule",
-    "watch": "node main.js --watch"
-  },
-  "keywords": ["automation", "file-organizer", "downloads"],
-  "author": "",
-  "license": "MIT",
-  "dependencies": {
-    "chalk": "^4.1.2",
-    "node-cron": "^3.0.3"
-  }
+    "name": "downloads-organizer",
+    "version": "1.1.0",
+    "description": "Automatic Downloads folder organizer with scheduling, date folders, duplicate detection and undo",
+    "main": "main.js",
+    "bin": {
+        "downloads-organizer": "main.js"
+    },
+    "engines": {
+        "node": ">=18"
+    },
+    "scripts": {
+        "start": "node main.js",
+        "schedule": "node main.js --schedule",
+        "schedule:monthly": "node main.js --schedule",
+        "watch": "node main.js --watch",
+        "dry-run": "node main.js --dry-run",
+        "undo": "node main.js --undo",
+        "status": "node main.js --status",
+        "task:setup": "powershell -NoProfile -ExecutionPolicy Bypass -File setup-weekly-task.ps1",
+        "task:remove": "powershell -NoProfile -ExecutionPolicy Bypass -File setup-weekly-task.ps1 -Remove",
+        "test": "node --test test/organizer.test.js test/config.test.js test/lock.test.js",
+        "lint": "eslint .",
+        "format": "prettier --write \"main.js\" \"src/**/*.js\" \"test/**/*.js\""
+    },
+    "keywords": [
+        "automation",
+        "file-organizer",
+        "downloads"
+    ],
+    "author": "",
+    "license": "MIT",
+    "dependencies": {
+        "chalk": "^4.1.2",
+        "node-cron": "^3.0.3"
+    },
+    "devDependencies": {
+        "eslint": "^9.0.0",
+        "prettier": "^3.0.0"
+    }
 }

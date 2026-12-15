@@ -4,3 +4,8 @@ config.json
 Thumbs.db
 *.log
 .env
+.organizer-state.json
+.organizer-history.jsonl
+.organizer.lock
+logs/
+.tmp*/
