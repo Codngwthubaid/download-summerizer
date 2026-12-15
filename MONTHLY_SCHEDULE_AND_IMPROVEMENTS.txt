@@ -406,7 +406,7 @@ The robustness recommendations have been implemented. Mapping:
     34  hash only when sizes match ...................... DONE
 
   G. TESTING / QUALITY
-    35  automated tests ................................. DONE (12 tests)
+    35  automated tests ................................. DONE (13 tests)
     36  ESLint + Prettier + CI workflow ................. DONE
     37  edge-case coverage .............................. PARTIAL
         (empty folders, collisions, zero-byte files and

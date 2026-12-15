@@ -7,6 +7,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
 const { loadConfig, validateConfig } = require('../src/config');
+const { DEFAULT_CATEGORIES } = require('../src/defaults');
 const {
     parseTime,
     buildSchedule,
@@ -47,6 +48,49 @@ test('loads defaults and merges user options', async (t) => {
     assert.equal(config.schedule.preset, 'monthly');
     assert.deepEqual(config.schedule.daysOfMonth, [7, 15, 22, 30]);
     assert.equal(config.categories.Images.includes('.jpg'), true);
+});
+
+test('Code Files includes database, YAML, shell and configuration extensions', () => {
+    const codeFiles = DEFAULT_CATEGORIES['Code Files'];
+    const required = [
+        '.js',
+        '.ts',
+        '.py',
+        '.java',
+        '.go',
+        '.rs',
+        '.yaml',
+        '.yml',
+        '.json',
+        '.xml',
+        '.toml',
+        '.ini',
+        '.sh',
+        '.bash',
+        '.zsh',
+        '.ps1',
+        '.bat',
+        '.cmd',
+        '.sql',
+        '.db',
+        '.sqlite',
+        '.sqlite3',
+        '.mdb',
+        '.md',
+        '.graphql',
+        '.tf',
+        '.cmake'
+    ];
+
+    for (const extension of required) {
+        assert.equal(codeFiles.includes(extension), true, `${extension} should be in Code Files`);
+    }
+
+    assert.equal(
+        new Set(codeFiles).size,
+        codeFiles.length,
+        'Code Files extensions should be unique'
+    );
 });
 
 test('keeps legacy cron configs working', async (t) => {

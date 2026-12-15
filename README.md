@@ -449,11 +449,13 @@ download-summerizer/
 | Videos | `.mp4` `.mkv` `.mov` `.avi` `.wmv` `.flv` `.webm` `.m4v` |
 | Audio | `.mp3` `.wav` `.aac` `.flac` `.ogg` `.wma` `.m4a` |
 | Documents | `.pdf` `.docx` `.doc` `.txt` `.pptx` `.ppt` `.xlsx` `.xls` `.csv` `.odt` `.rtf` |
-| Code Files | `.js` `.ts` `.jsx` `.tsx` `.html` `.css` `.json` `.py` `.java` `.c` `.cpp` `.h` `.cs` `.php` `.rb` `.go` `.rs` `.swift` `.kt` |
+| Code Files | `.js` `.mjs` `.cjs` `.jsx` `.ts` `.tsx` `.vue` `.svelte` `.html` `.css` `.scss` `.py` `.ipynb` `.java` `.kt` `.c` `.cpp` `.cs` `.go` `.rs` `.php` `.rb` `.swift` `.dart` `.lua` `.sql` `.db` `.sqlite` `.yaml` `.yml` `.json` `.xml` `.toml` `.ini` `.md` `.sh` `.bash` `.zsh` `.ps1` `.bat` `.cmd` and 200+ more |
 | Compressed Files | `.zip` `.rar` `.7z` `.tar` `.gz` `.bz2` `.xz` |
 | Applications | `.exe` `.msi` `.dmg` `.deb` `.rpm` `.app` |
 | Downloaded Stuff For System | Downloaded folders are moved here |
 | Others | Anything not matching above |
+
+The complete **Code Files** list currently contains 216 extensions. See `categories."Code Files"` in `config.example.json`; add your own extensions there and in your local `config.json` if needed.
 
 ## License
 
